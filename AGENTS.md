@@ -34,5 +34,7 @@ Top-level layout:
 4. Report what changed, what was verified, and any residual risk.
 
 ## Open items (data-shape TODOs)
-- The live `tenders.go.ke` active-tenders endpoint path, response schema, and the public OCDS `ocds-5whusi` award-release source were NOT confirmed from this sandbox (transport error reaching `tenders.go.ke`). See `docs/api-spike.md`. Endpoint paths in `internal/syncer/ppip.go` are placeholders and must be confirmed against the live API before sync actually fetches records.
-- PDF text extraction is now wired via `pdfcpu`; no real PPIP PDF fixtures are available yet to validate extraction against.
+- **Host confirmed reachable:** `https://tenders.go.ke` (bare host; `www` fails SSL cert). It is a **Laravel + Sanctum SPA**. API routes under `/api/` return real JSON but require authentication (`api/getuser` → 401 `{"message":"Unauthenticated."}`; `/api/tender` → 429 rate-limited = real endpoint). Probed `/api/tenders`, `/api/publishedtenders`, `/api/ocds/releases`, `/api/awards`, `/api/tenders/active` — all return SPA index.html (catch-all), not JSON.
+- **No unauthenticated public tender/award/OCDS endpoint discovered.** `internal/syncer/ppip.go` endpoints are placeholders and need real routes + Sanctum credentials (session + CSRF) before sync fetches records. See `docs/api-spike.md` for full findings and next steps.
+- `internal/syncer/ppip.go` compiles with placeholder field names; `Sync()` will get SPA HTML / 401 / 429 until endpoints + auth are configured.
+- PDF text extraction is wired via `pdfcpu`; no real PPIP PDF fixtures are available yet to validate extraction against.
