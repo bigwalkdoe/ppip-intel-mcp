@@ -1,0 +1,10 @@
+# Go
+*.exe
+
+# Local cache (runtime state, not source)
+.cache/
+
+# OS/editor noise
+.DS_Store
+.vscode/
+.idea/
