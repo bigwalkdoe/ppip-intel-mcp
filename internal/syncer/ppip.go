@@ -32,10 +32,20 @@ type Auth struct {
 	// CookieJar for session-based auth (e.g. Laravel Sanctum session cookie).
 	// If nil, a new in-memory jar is created when WithCookieAuth is used.
 	CookieJar http.CookieJar
+	// CookieHeader is a raw Cookie header value (e.g. "laravel_session=...; XSRF-TOKEN=...").
+	// Use for browser-session auth when you don't want to manage a cookie jar.
+	CookieHeader string
+	// XSRFToken is the X-XSRF-TOKEN header value for Sanctum SPA session auth.
+	XSRFToken string
 }
 
 // Option configures a Syncer.
 type Option func(*Syncer)
+
+// WithBaseURL overrides the upstream base URL (default https://tenders.go.ke).
+func WithBaseURL(baseURL string) Option {
+	return func(s *Syncer) { s.BaseURL = baseURL }
+}
 
 // WithStore wires the syncer to a local SQLite store so fetched records are
 // upserted during Sync. Without a store, records are counted but not persisted.
@@ -45,17 +55,53 @@ func WithStore(st *store.Store) Option {
 
 // WithBasicAuth sets HTTP Basic auth credentials.
 func WithBasicAuth(username, password string) Option {
-	return func(s *Syncer) { s.auth = &Auth{BasicUsername: username, BasicPassword: password} }
+	return func(s *Syncer) {
+		if s.auth == nil {
+			s.auth = &Auth{}
+		}
+		s.auth.BasicUsername = username
+		s.auth.BasicPassword = password
+	}
 }
 
 // WithBearerToken sets a bearer token for token-based auth.
 func WithBearerToken(token string) Option {
-	return func(s *Syncer) { s.auth = &Auth{BearerToken: token} }
+	return func(s *Syncer) {
+		if s.auth == nil {
+			s.auth = &Auth{}
+		}
+		s.auth.BearerToken = token
+	}
 }
 
 // WithCookieAuth enables session-based auth with a cookie jar.
 func WithCookieAuth(jar http.CookieJar) Option {
-	return func(s *Syncer) { s.auth = &Auth{CookieJar: jar} }
+	return func(s *Syncer) {
+		if s.auth == nil {
+			s.auth = &Auth{}
+		}
+		s.auth.CookieJar = jar
+	}
+}
+
+// WithCookieHeader sets a raw Cookie header for session-based auth.
+func WithCookieHeader(cookie string) Option {
+	return func(s *Syncer) {
+		if s.auth == nil {
+			s.auth = &Auth{}
+		}
+		s.auth.CookieHeader = cookie
+	}
+}
+
+// WithXSRFToken sets the X-XSRF-TOKEN header for Sanctum SPA session auth.
+func WithXSRFToken(token string) Option {
+	return func(s *Syncer) {
+		if s.auth == nil {
+			s.auth = &Auth{}
+		}
+		s.auth.XSRFToken = token
+	}
 }
 
 // Syncer fetches read-only PPIP/OCDS data and normalizes it into the local
@@ -222,6 +268,12 @@ func (s *Syncer) get(ctx context.Context, url string) ([]byte, error) {
 		}
 		if s.auth.BearerToken != "" {
 			req.Header.Set("Authorization", "Bearer "+s.auth.BearerToken)
+		}
+		if s.auth.CookieHeader != "" {
+			req.Header.Set("Cookie", s.auth.CookieHeader)
+		}
+		if s.auth.XSRFToken != "" {
+			req.Header.Set("X-XSRF-TOKEN", s.auth.XSRFToken)
 		}
 	}
 

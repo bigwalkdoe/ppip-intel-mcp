@@ -129,6 +129,17 @@ func TestAuthHeaders(t *testing.T) {
 	if got := req2.Header.Get("Authorization"); got != "Bearer tok-123" {
 		t.Errorf("bearer auth=%q want Bearer tok-123", got)
 	}
+
+	// Cookie + XSRF (Sanctum session)
+	s3 := New(WithCookieHeader("laravel_session=abc; XSRF-TOKEN=xyz"), WithXSRFToken("xyz"))
+	req3, _ := http.NewRequest(http.MethodGet, "https://tenders.go.ke/api/tenders", nil)
+	s3.applyAuthForTest(req3)
+	if got := req3.Header.Get("Cookie"); got != "laravel_session=abc; XSRF-TOKEN=xyz" {
+		t.Errorf("cookie header=%q", got)
+	}
+	if got := req3.Header.Get("X-XSRF-TOKEN"); got != "xyz" {
+		t.Errorf("xsrf header=%q", got)
+	}
 }
 
 // applyAuthForTest exposes auth application for testing (mirrors get()).
@@ -139,6 +150,12 @@ func (s *Syncer) applyAuthForTest(req *http.Request) {
 		}
 		if s.auth.BearerToken != "" {
 			req.Header.Set("Authorization", "Bearer "+s.auth.BearerToken)
+		}
+		if s.auth.CookieHeader != "" {
+			req.Header.Set("Cookie", s.auth.CookieHeader)
+		}
+		if s.auth.XSRFToken != "" {
+			req.Header.Set("X-XSRF-TOKEN", s.auth.XSRFToken)
 		}
 	}
 }

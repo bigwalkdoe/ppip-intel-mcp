@@ -33,7 +33,28 @@ func main() {
 	}
 	defer st.Close()
 
-	sy := syncer.New(syncer.WithStore(st))
+	opts := []syncer.Option{syncer.WithStore(st)}
+	if base := os.Getenv("PPIP_BASE_URL"); base != "" {
+		opts = append(opts, syncer.WithBaseURL(base))
+	}
+	// Auth (configure via env; never logged). Priority: bearer > basic > cookie.
+	if token := os.Getenv("PPIP_BEARER_TOKEN"); token != "" {
+		opts = append(opts, syncer.WithBearerToken(token))
+		log.Printf("ppip-intel-mcp: auth configured (bearer token)")
+	} else if user, pass := os.Getenv("PPIP_BASIC_USER"), os.Getenv("PPIP_BASIC_PASS"); user != "" || pass != "" {
+		opts = append(opts, syncer.WithBasicAuth(user, pass))
+		log.Printf("ppip-intel-mcp: auth configured (basic)")
+	} else if cookie := os.Getenv("PPIP_COOKIE"); cookie != "" {
+		opts = append(opts, syncer.WithCookieHeader(cookie))
+		if xsrf := os.Getenv("PPIP_XSRF_TOKEN"); xsrf != "" {
+			opts = append(opts, syncer.WithXSRFToken(xsrf))
+		}
+		log.Printf("ppip-intel-mcp: auth configured (cookie session)")
+	} else {
+		log.Printf("ppip-intel-mcp: no auth configured (set PPIP_BEARER_TOKEN, PPIP_BASIC_USER/PASS, or PPIP_COOKIE)")
+	}
+
+	sy := syncer.New(opts...)
 	p := parser.New()
 
 	srv := mcpserver.New(st, sy, p)

@@ -40,6 +40,31 @@ Register in your MCP client (OpenCode / Claude Desktop / Cursor):
 }
 ```
 
+### Authentication (required for live sync)
+
+PPIP (`tenders.go.ke`) is a Laravel + Sanctum SPA; the data API requires an authenticated session/token. Configure via environment variables (no secrets in code):
+
+| Env var | Purpose |
+| :--- | :--- |
+| `PPIP_BEARER_TOKEN` | Bearer/personal access token (preferred if PPIP issues one) |
+| `PPIP_BASIC_USER` / `PPIP_BASIC_PASS` | HTTP Basic auth (if supported) |
+| `PPIP_COOKIE` | Raw browser session cookie (e.g. `laravel_session=...; XSRF-TOKEN=...`) |
+| `PPIP_XSRF_TOKEN` | `X-XSRF-TOKEN` header value for Sanctum SPA session auth |
+| `PPIP_BASE_URL` | Override upstream base URL (default `https://tenders.go.ke`) |
+
+Example (bearer token):
+
+```json
+{
+  "mcpServers": {
+    "ppip-intel": {
+      "command": "ppip-intel-mcp",
+      "env": { "PPIP_BEARER_TOKEN": "your-token" }
+    }
+  }
+}
+```
+
 Then (once the local cache is populated via `sync_ppip_index`):
 
 - `search_active_tenders` with `"query": "solar"`, `"agpo_only": true`
