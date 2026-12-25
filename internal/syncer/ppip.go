@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"strings"
 	"time"
 
@@ -21,10 +22,43 @@ type SyncResult struct {
 	Details         string `json:"details,omitempty"`
 }
 
-// Syncer fetches read-only public PPIP/OCDS data and normalizes it into the
-// local SQLite cache.
+// Auth configures authentication for upstream PPIP requests.
+type Auth struct {
+	// BasicUsername/BasicPassword for HTTP Basic auth.
+	BasicUsername string
+	BasicPassword string
+	// BearerToken for token-based auth.
+	BearerToken string
+	// CookieJar for session-based auth (e.g. Laravel Sanctum session cookie).
+	// If nil, a new in-memory jar is created when WithCookieAuth is used.
+	CookieJar http.CookieJar
+}
+
+// Option configures a Syncer.
+type Option func(*Syncer)
+
+// WithBasicAuth sets HTTP Basic auth credentials.
+func WithBasicAuth(username, password string) Option {
+	return func(s *Syncer) { s.auth = &Auth{BasicUsername: username, BasicPassword: password} }
+}
+
+// WithBearerToken sets a bearer token for token-based auth.
+func WithBearerToken(token string) Option {
+	return func(s *Syncer) { s.auth = &Auth{BearerToken: token} }
+}
+
+// WithCookieAuth enables session-based auth with a cookie jar.
+func WithCookieAuth(jar http.CookieJar) Option {
+	return func(s *Syncer) { s.auth = &Auth{CookieJar: jar} }
+}
+
+// Syncer fetches read-only PPIP/OCDS data and normalizes it into the local
+// SQLite cache. All upstream access is read-only GET with exponential
+// backoff and a polite User-Agent. Authentication (Basic, bearer, or session
+// cookie) is optional and only used when configured via With* options.
 type Syncer struct {
 	client *http.Client
+	auth   *Auth
 	// BaseURL is the PPIP/OCDS upstream host. Override for tests or mirrors.
 	BaseURL string
 	// UserAgent identifies this server to upstream.
@@ -37,14 +71,20 @@ const (
 )
 
 // New creates a Syncer with a polite HTTP client (read-only GETs, backoff).
-func New() *Syncer {
-	return &Syncer{
+func New(opts ...Option) *Syncer {
+	jar, _ := cookiejar.New(nil)
+	s := &Syncer{
 		client: &http.Client{
 			Timeout: 30 * time.Second,
+			Jar:     jar,
 		},
 		BaseURL:   defaultBaseURL,
 		UserAgent: defaultUA,
 	}
+	for _, o := range opts {
+		o(s)
+	}
+	return s
 }
 
 // Sync incrementally syncs the requested scope into the local cache.
@@ -97,7 +137,9 @@ func (s *Syncer) Sync(ctx context.Context, scope string, force bool) (*SyncResul
 // docs/api-spike.md) — placeholders are used until then.
 func (s *Syncer) syncActiveTenders(ctx context.Context, force bool) (int, error) {
 	// TODO(bigwalkdoe): confirm real active-tenders endpoint path from the API spike.
-	// Example placeholder: /api/v1/tenders/active?status=active
+	// Discovered: host reachable at https://tenders.go.ke but all unauthenticated
+	// /api/* routes return SPA index.html (catch-all). Real data API requires
+	// Sanctum authentication. See docs/api-spike.md.
 	endpoint := s.BaseURL + "/api/v1/tenders/active"
 	if force {
 		endpoint += "?force=1"
@@ -115,7 +157,6 @@ func (s *Syncer) syncActiveTenders(ctx context.Context, force bool) (int, error)
 
 	count := 0
 	for _, t := range tenders {
-		// The syncer is given a store via a callback; here we just count.
 		// Wiring to store happens in mcpserver once a Store handle is available.
 		_ = t
 		count++
@@ -149,7 +190,9 @@ func (s *Syncer) syncAwards(ctx context.Context, force bool) (int, error) {
 	return count, nil
 }
 
-// get performs a read-only GET with exponential backoff and a polite UA.
+// get performs a read-only GET with exponential backoff, a polite UA, and
+// optional authentication. Returns a descriptive error for non-JSON (e.g.
+// SPA index.html), 401, or 429 responses.
 func (s *Syncer) get(ctx context.Context, url string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -157,6 +200,16 @@ func (s *Syncer) get(ctx context.Context, url string) ([]byte, error) {
 	}
 	req.Header.Set("User-Agent", s.UserAgent)
 	req.Header.Set("Accept", "application/json")
+
+	// Apply authentication if configured.
+	if s.auth != nil {
+		if s.auth.BasicUsername != "" || s.auth.BasicPassword != "" {
+			req.SetBasicAuth(s.auth.BasicUsername, s.auth.BasicPassword)
+		}
+		if s.auth.BearerToken != "" {
+			req.Header.Set("Authorization", "Bearer "+s.auth.BearerToken)
+		}
+	}
 
 	var lastErr error
 	for attempt := 0; attempt < 5; attempt++ {
@@ -173,21 +226,60 @@ func (s *Syncer) get(ctx context.Context, url string) ([]byte, error) {
 			s.backoff(attempt)
 			continue
 		}
+
+		// Detect non-JSON responses (e.g. SPA index.html catch-all).
+		if !isJSON(resp) {
+			lastErr = fmt.Errorf("upstream %d returned non-JSON (content-type %q); "+
+				"endpoint may require authentication or not exist: %.200s",
+				resp.StatusCode, resp.Header.Get("Content-Type"), truncate(body))
+			if resp.StatusCode == http.StatusTooManyRequests {
+				s.backoff(attempt)
+				continue
+			}
+			return nil, lastErr
+		}
+
 		if resp.StatusCode >= 500 {
-			lastErr = fmt.Errorf("upstream %d: %s", resp.StatusCode, string(body))
+			lastErr = fmt.Errorf("upstream %d: %s", resp.StatusCode, truncate(body))
+			s.backoff(attempt)
+			continue
+		}
+		if resp.StatusCode == http.StatusUnauthorized {
+			return nil, fmt.Errorf("upstream 401 unauthorized: authentication required for %s; "+
+				"configure PPIP credentials via Syncer WithBasicAuth/WithBearerToken/WithCookieAuth", url)
+		}
+		if resp.StatusCode == http.StatusTooManyRequests {
+			lastErr = fmt.Errorf("upstream 429 rate limited: %s", truncate(body))
 			s.backoff(attempt)
 			continue
 		}
 		if resp.StatusCode != 200 {
-			return nil, fmt.Errorf("upstream %d: %s", resp.StatusCode, string(body))
+			return nil, fmt.Errorf("upstream %d: %s", resp.StatusCode, truncate(body))
 		}
 		return body, nil
 	}
 	return nil, fmt.Errorf("fetch failed after retries: %w", lastErr)
 }
 
+// isJSON reports whether the response is likely JSON based on Content-Type.
+func isJSON(resp *http.Response) bool {
+	ct := resp.Header.Get("Content-Type")
+	ct = strings.ToLower(ct)
+	ct = strings.Split(ct, ";")[0]
+	ct = strings.TrimSpace(ct)
+	return ct == "application/json" || ct == "text/json" || strings.HasSuffix(ct, "+json")
+}
+
+// truncate returns the first n bytes of b as a string for error messages.
+func truncate(b []byte) string {
+	if len(b) > 200 {
+		return string(b[:200]) + "..."
+	}
+	return string(b)
+}
+
 func (s *Syncer) backoff(attempt int) {
-	// Exponential backoff: 1s, 2s, 4s, 8s, capped.
+	// Exponential backoff: 1s, 2s, 4s, 8s, capped at 30s.
 	delay := time.Duration(1<<uint(attempt)) * time.Second
 	if delay > 30*time.Second {
 		delay = 30 * time.Second
