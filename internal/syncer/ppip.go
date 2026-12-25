@@ -185,67 +185,86 @@ func (s *Syncer) Sync(ctx context.Context, scope string, force bool) (*SyncResul
 	}
 }
 
-// syncActiveTenders fetches live tenders and upserts them. The exact endpoint
-// path and response shape must be confirmed against the live PPIP API (see
-// docs/api-spike.md) — placeholders are used until then.
+// syncActiveTenders fetches tenders from the public OCDS releases endpoint and
+// upserts those whose tender period is still open (endDate in the future).
+// Source: GET /api/ocds/tenders?fy=YYYY-YYYY (public, no auth, rate-limited).
 func (s *Syncer) syncActiveTenders(ctx context.Context, force bool) (int, error) {
-	// TODO(bigwalkdoe): confirm real active-tenders endpoint path from the API spike.
-	// Discovered: host reachable at https://tenders.go.ke but all unauthenticated
-	// /api/* routes return SPA index.html (catch-all). Real data API requires
-	// Sanctum authentication. See docs/api-spike.md.
-	endpoint := s.BaseURL + "/api/v1/tenders/active"
-	if force {
-		endpoint += "?force=1"
-	}
-
-	body, err := s.get(ctx, endpoint)
-	if err != nil {
-		return 0, err
-	}
-
-	tenders, err := normalizeTenders(body)
-	if err != nil {
-		return 0, fmt.Errorf("normalize active tenders: %w", err)
-	}
-
+	fys := financialYearsToSync(time.Now(), force)
 	count := 0
-	for _, t := range tenders {
-		if s.store != nil {
-			if err := s.store.UpsertTender(t); err != nil {
-				return count, fmt.Errorf("upsert tender %q: %w", t.OCID, err)
-			}
+	var lastErr error
+	for _, fy := range fys {
+		endpoint := fmt.Sprintf("%s/api/ocds/tenders?fy=%s", s.BaseURL, fy)
+		body, err := s.get(ctx, endpoint)
+		if err != nil {
+			lastErr = err
+			continue
 		}
-		count++
+		releases, err := parseOCDSReleasePackage(body)
+		if err != nil {
+			lastErr = fmt.Errorf("parse ocds releases (fy=%s): %w", fy, err)
+			continue
+		}
+		for _, rel := range releases {
+			t, ok := tenderFromRelease(rel)
+			if !ok {
+				continue
+			}
+			// "Active" = closing/end date is in the future (or missing/unknown).
+			if t.ClosingAtEAT != "" {
+				if closing, err := time.Parse(time.RFC3339, t.ClosingAtEAT); err == nil {
+					if closing.Before(time.Now()) {
+						t.Status = "closed"
+					} else {
+						t.Status = "active"
+					}
+				}
+			}
+			if s.store != nil {
+				if err := s.store.UpsertTender(t); err != nil {
+					return count, fmt.Errorf("upsert tender %q: %w", t.OCID, err)
+				}
+			}
+			count++
+		}
+	}
+	if count == 0 && lastErr != nil {
+		return 0, lastErr
 	}
 	return count, nil
 }
 
-// syncAwards fetches historical OCDS award releases and upserts them.
+// syncAwards fetches OCDS releases and upserts award records. Uses the same
+// public /api/ocds/tenders?fy= endpoint; awards are extracted from releases
+// that contain an "awards" block or an award/contract tag.
 func (s *Syncer) syncAwards(ctx context.Context, force bool) (int, error) {
-	// TODO(bigwalkdoe): confirm real OCDS award releases endpoint / dump location.
-	endpoint := s.BaseURL + "/ocds/5whusi/releases?status=awarded"
-	if force {
-		endpoint += "&force=1"
-	}
-
-	body, err := s.get(ctx, endpoint)
-	if err != nil {
-		return 0, err
-	}
-
-	awards, err := normalizeAwards(body)
-	if err != nil {
-		return 0, fmt.Errorf("normalize awards: %w", err)
-	}
-
+	fys := financialYearsToSync(time.Now(), force)
 	count := 0
-	for _, a := range awards {
-		if s.store != nil {
-			if err := s.store.UpsertAward(a); err != nil {
-				return count, fmt.Errorf("upsert award %q: %w", a.AwardID, err)
+	var lastErr error
+	for _, fy := range fys {
+		endpoint := fmt.Sprintf("%s/api/ocds/tenders?fy=%s", s.BaseURL, fy)
+		body, err := s.get(ctx, endpoint)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		releases, err := parseOCDSReleasePackage(body)
+		if err != nil {
+			lastErr = fmt.Errorf("parse ocds releases (fy=%s): %w", fy, err)
+			continue
+		}
+		for _, rel := range releases {
+			for _, a := range awardsFromRelease(rel) {
+				if s.store != nil {
+					if err := s.store.UpsertAward(a); err != nil {
+						return count, fmt.Errorf("upsert award %q: %w", a.AwardID, err)
+					}
+				}
+				count++
 			}
 		}
-		count++
+	}
+	if count == 0 && lastErr != nil {
+		return 0, lastErr
 	}
 	return count, nil
 }
@@ -353,7 +372,201 @@ func (s *Syncer) backoff(attempt int) {
 	time.Sleep(delay)
 }
 
-// ---------- normalization (field names to be confirmed by API spike) ----------
+// ---------- OCDS (public endpoint) ----------
+
+// financialYearsToSync returns Kenyan financial years (July-June) to fetch.
+// Default: current FY + previous FY. Force adds one more previous FY.
+func financialYearsToSync(now time.Time, force bool) []string {
+	y := now.Year()
+	m := now.Month()
+	// Kenyan FY starts July. If month >= July, current FY is y-(y+1); else (y-1)-y.
+	start := y
+	if m < time.July {
+		start = y - 1
+	}
+	fys := []string{fmt.Sprintf("%d-%d", start, start+1), fmt.Sprintf("%d-%d", start-1, start)}
+	if force {
+		fys = append(fys, fmt.Sprintf("%d-%d", start-2, start-1))
+	}
+	return fys
+}
+
+// parseOCDSReleasePackage parses an OCDS release package and returns raw releases.
+func parseOCDSReleasePackage(body []byte) ([]map[string]interface{}, error) {
+	var pkg struct {
+		Releases []map[string]interface{} `json:"releases"`
+	}
+	if err := json.Unmarshal(body, &pkg); err != nil {
+		return nil, err
+	}
+	if pkg.Releases == nil {
+		// Some endpoints may return a bare array.
+		var arr []map[string]interface{}
+		if err := json.Unmarshal(body, &arr); err == nil {
+			return arr, nil
+		}
+	}
+	return pkg.Releases, nil
+}
+
+// tenderFromRelease maps an OCDS release (real PPIP schema) to a store.Tender.
+func tenderFromRelease(rel map[string]interface{}) (store.Tender, bool) {
+	ocid := strOr(rel, "ocid")
+	if ocid == "" {
+		return store.Tender{}, false
+	}
+	tender, _ := rel["tender"].(map[string]interface{})
+	buyer, _ := rel["buyer"].(map[string]interface{})
+
+	title := strOr(tender, "title")
+	if title == "" {
+		title = strOr(rel, "title")
+	}
+	buyerName := strOr(buyer, "name")
+	if buyerName == "" {
+		buyerName = strOr(rel, "procuring_entity", "buyerName")
+	}
+
+	// Tender period
+	var startDate, endDate string
+	if tp, ok := tender["tenderPeriod"].(map[string]interface{}); ok {
+		startDate = strOr(tp, "startDate")
+		endDate = strOr(tp, "endDate")
+	}
+
+	// Procurement method / category
+	method := strOr(tender, "procurementMethod")
+	category := strOr(tender, "mainProcurementCategory", "category")
+	agpo := strOr(tender, "agpoCategory", "agpo_category")
+	if agpo == "" {
+		agpo = "None"
+	}
+
+	// Documents/attachments
+	var docURLs []string
+	if docs, ok := tender["documents"].([]interface{}); ok {
+		for _, d := range docs {
+			if dm, ok := d.(map[string]interface{}); ok {
+				if u := strOr(dm, "url"); u != "" {
+					docURLs = append(docURLs, u)
+				}
+			}
+		}
+	}
+	if len(docURLs) == 0 {
+		docURLs = urlList(rel)
+	}
+
+	t := store.Tender{
+		OCID:              ocid,
+		TenderRef:         strOr(tender, "id"),
+		Title:             title,
+		ProcuringEntity:   buyerName,
+		PECode:            strOr(buyer, "id"),
+		Category:          category,
+		ProcurementMethod: method,
+		AGPOCategory:      agpo,
+		PublishedAt:       normalizeEAT(startDate),
+		ClosingAtEAT:      normalizeEAT(endDate),
+		Status:            "active",
+		DocumentURLs:      docURLs,
+	}
+	if t.TenderRef == "" {
+		t.TenderRef = ocid
+	}
+	if t.Title == "" {
+		t.Title = ocid
+	}
+	return t, true
+}
+
+// awardsFromRelease extracts award records from an OCDS release.
+func awardsFromRelease(rel map[string]interface{}) []store.AwardRecord {
+	ocid := strOr(rel, "ocid")
+	tender, _ := rel["tender"].(map[string]interface{})
+	buyer, _ := rel["buyer"].(map[string]interface{})
+	title := strOr(tender, "title")
+	if title == "" {
+		title = strOr(rel, "title")
+	}
+	buyerName := strOr(buyer, "name")
+	tenderRef := strOr(tender, "id")
+	if tenderRef == "" {
+		tenderRef = ocid
+	}
+
+	rawAwards, _ := rel["awards"].([]interface{})
+	out := make([]store.AwardRecord, 0, len(rawAwards))
+	for _, a := range rawAwards {
+		am, ok := a.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		ar := store.AwardRecord{
+			AwardID:         strOr(am, "id"),
+			OCID:            ocid,
+			TenderRef:       tenderRef,
+			Title:           title,
+			ProcuringEntity: buyerName,
+			AwardDate:       normalizeEAT(strOr(am, "date")),
+		}
+		// Value
+		if v, ok := am["value"].(map[string]interface{}); ok {
+			ar.AwardAmountKES = numOr(v, "amount")
+		} else {
+			ar.AwardAmountKES = numOr(am, "value", "amount", "award_amount_kes")
+		}
+		// Suppliers
+		if sups, ok := am["suppliers"].([]interface{}); ok && len(sups) > 0 {
+			if sm, ok := sups[0].(map[string]interface{}); ok {
+				ar.SupplierName = strOr(sm, "name")
+				ar.SupplierKRAPIN = strOr(sm, "id")
+			}
+		}
+		if ar.SupplierName == "" {
+			ar.SupplierName = strOr(am, "supplier_name", "supplier")
+		}
+		if ar.AwardID == "" {
+			ar.AwardID = ocid + "-award-" + fmt.Sprintf("%d", len(out)+1)
+		}
+		if ar.OCID != "" {
+			out = append(out, ar)
+		}
+	}
+	return out
+}
+
+// normalizeEAT parses common date/time formats and returns ISO-8601 in EAT (+03:00).
+func normalizeEAT(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	// Try common formats.
+	formats := []string{
+		time.RFC3339,
+		"2006-01-02T15:04:05Z07:00",
+		"2006-01-02 15:04:05",
+		"2006-01-02",
+	}
+	for _, f := range formats {
+		if t, err := time.Parse(f, s); err == nil {
+			eat := time.FixedZone("EAT", 3*60*60)
+			return t.In(eat).Format(time.RFC3339)
+		}
+		// Try parsing as local-in-EAT for naive timestamps.
+		if f == "2006-01-02 15:04:05" || f == "2006-01-02" {
+			eat := time.FixedZone("EAT", 3*60*60)
+			if t, err := time.ParseInLocation(f, s, eat); err == nil {
+				return t.Format(time.RFC3339)
+			}
+		}
+	}
+	// Return as-is if unparseable (better than dropping).
+	return s
+}
+
+// ---------- normalization (legacy/defensive) ----------
 
 // normalizeTenders parses a PPIP active-tenders JSON response into store.Tender
 // records. Field names below are placeholders and MUST be confirmed against the
