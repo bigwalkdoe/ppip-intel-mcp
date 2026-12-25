@@ -199,7 +199,7 @@ func TestSyncerUnauthorized(t *testing.T) {
 
 // BaseURLOverride is a test-only option to override BaseURL.
 func BaseURLOverride(u string) Option {
-	return func(s *Syncer) { s.BaseURL = u }
+	return func(s *Syncer) { s.BaseURL = u; s.fyDelay = 0 }
 }
 
 func TestSyncActiveTendersUpserts(t *testing.T) {

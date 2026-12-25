@@ -116,6 +116,8 @@ type Syncer struct {
 	BaseURL string
 	// UserAgent identifies this server to upstream.
 	UserAgent string
+	// fyDelay is a polite pause between financial-year requests (rate limit).
+	fyDelay time.Duration
 }
 
 const (
@@ -128,11 +130,12 @@ func New(opts ...Option) *Syncer {
 	jar, _ := cookiejar.New(nil)
 	s := &Syncer{
 		client: &http.Client{
-			Timeout: 30 * time.Second,
+			Timeout: 90 * time.Second, // FY OCDS packages can be large
 			Jar:     jar,
 		},
 		BaseURL:   defaultBaseURL,
 		UserAgent: defaultUA,
+		fyDelay:   2 * time.Second,
 	}
 	for _, o := range opts {
 		o(s)
@@ -192,7 +195,11 @@ func (s *Syncer) syncActiveTenders(ctx context.Context, force bool) (int, error)
 	fys := financialYearsToSync(time.Now(), force)
 	count := 0
 	var lastErr error
-	for _, fy := range fys {
+	for i, fy := range fys {
+		if i > 0 && s.fyDelay > 0 {
+			// Polite delay between FY requests (endpoint is rate-limited).
+			time.Sleep(s.fyDelay)
+		}
 		endpoint := fmt.Sprintf("%s/api/ocds/tenders?fy=%s", s.BaseURL, fy)
 		body, err := s.get(ctx, endpoint)
 		if err != nil {
@@ -240,7 +247,11 @@ func (s *Syncer) syncAwards(ctx context.Context, force bool) (int, error) {
 	fys := financialYearsToSync(time.Now(), force)
 	count := 0
 	var lastErr error
-	for _, fy := range fys {
+	for i, fy := range fys {
+		if i > 0 && s.fyDelay > 0 {
+			// Polite delay between FY requests (endpoint is rate-limited).
+			time.Sleep(s.fyDelay)
+		}
 		endpoint := fmt.Sprintf("%s/api/ocds/tenders?fy=%s", s.BaseURL, fy)
 		body, err := s.get(ctx, endpoint)
 		if err != nil {
@@ -304,7 +315,8 @@ func (s *Syncer) get(ctx context.Context, url string) ([]byte, error) {
 			s.backoff(attempt)
 			continue
 		}
-		body, readErr := io.ReadAll(resp.Body)
+		// Cap at 256MB to avoid OOM on unexpectedly large responses.
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 256<<20))
 		resp.Body.Close()
 		if readErr != nil {
 			lastErr = readErr
