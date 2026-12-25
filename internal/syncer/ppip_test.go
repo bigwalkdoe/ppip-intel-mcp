@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/bigwalkdoe/ppip-intel-mcp/internal/store"
 )
 
 func TestIsJSON(t *testing.T) {
@@ -181,4 +183,72 @@ func TestSyncerUnauthorized(t *testing.T) {
 // BaseURLOverride is a test-only option to override BaseURL.
 func BaseURLOverride(u string) Option {
 	return func(s *Syncer) { s.BaseURL = u }
+}
+
+func TestSyncActiveTendersUpserts(t *testing.T) {
+	st := storeTestStore(t)
+
+	tenderJSON := `{"tenders":[{"ocid":"ocds-5whusi-t1","tender_ref":"REF-T1","title":"Solar panels supply","procuring_entity":"Ministry of Energy","category":"Goods","procurement_method":"Open Tender","agpo_category":"None","published_at":"2026-01-01T00:00:00+03:00","closing_at":"2026-12-31T23:59:59+03:00","status":"active","document_urls":["https://tenders.go.ke/docs/t1.pdf"]}]}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(tenderJSON))
+	}))
+	defer srv.Close()
+
+	s := New(WithStore(st), BaseURLOverride(srv.URL))
+	result, err := s.Sync(context.Background(), "active", false)
+	if err != nil {
+		t.Fatalf("Sync active: %v", err)
+	}
+	if result.RecordsUpserted != 1 {
+		t.Fatalf("expected 1 upserted, got %d", result.RecordsUpserted)
+	}
+
+	// Verify the tender is in the store.
+	found, err := st.SearchActiveTenders(context.Background(), "solar", "", false, 0, 10)
+	if err != nil {
+		t.Fatalf("search: %v", err)
+	}
+	if len(found) != 1 || found[0].OCID != "ocds-5whusi-t1" || found[0].Title != "Solar panels supply" {
+		t.Fatalf("tender not upserted correctly: %+v", found)
+	}
+}
+
+func TestSyncAwardsUpserts(t *testing.T) {
+	st := storeTestStore(t)
+
+	awardsJSON := `{"awards":[{"award_id":"aw-1","ocid":"ocds-5whusi-t1","tender_ref":"REF-T1","title":"Solar panels supply","procuring_entity":"Ministry of Energy","supplier_name":"Acme Ltd","supplier_kra_pin":"P000000001","award_amount_kes":500000,"award_date":"2026-01-15"}]}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(awardsJSON))
+	}))
+	defer srv.Close()
+
+	s := New(WithStore(st), BaseURLOverride(srv.URL))
+	result, err := s.Sync(context.Background(), "awards", false)
+	if err != nil {
+		t.Fatalf("Sync awards: %v", err)
+	}
+	if result.RecordsUpserted != 1 {
+		t.Fatalf("expected 1 upserted, got %d", result.RecordsUpserted)
+	}
+
+	// Verify the award is in the store via benchmark.
+	bench, err := st.BenchmarkAwards(context.Background(), "solar", "", 24)
+	if err != nil {
+		t.Fatalf("benchmark: %v", err)
+	}
+	if bench.SampleCount != 1 || bench.CitedAwards[0].OCID != "ocds-5whusi-t1" {
+		t.Fatalf("award not upserted correctly: %+v", bench.CitedAwards)
+	}
+}
+
+func storeTestStore(t *testing.T) *store.Store {
+	t.Helper()
+	dir := t.TempDir()
+	st, err := store.Open(dir + "/test.db")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	return st
 }

@@ -33,7 +33,7 @@ func main() {
 	}
 	defer st.Close()
 
-	sy := syncer.New()
+	sy := syncer.New(syncer.WithStore(st))
 	p := parser.New()
 
 	srv := mcpserver.New(st, sy, p)

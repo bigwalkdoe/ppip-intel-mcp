@@ -37,6 +37,12 @@ type Auth struct {
 // Option configures a Syncer.
 type Option func(*Syncer)
 
+// WithStore wires the syncer to a local SQLite store so fetched records are
+// upserted during Sync. Without a store, records are counted but not persisted.
+func WithStore(st *store.Store) Option {
+	return func(s *Syncer) { s.store = st }
+}
+
 // WithBasicAuth sets HTTP Basic auth credentials.
 func WithBasicAuth(username, password string) Option {
 	return func(s *Syncer) { s.auth = &Auth{BasicUsername: username, BasicPassword: password} }
@@ -59,6 +65,7 @@ func WithCookieAuth(jar http.CookieJar) Option {
 type Syncer struct {
 	client *http.Client
 	auth   *Auth
+	store  *store.Store
 	// BaseURL is the PPIP/OCDS upstream host. Override for tests or mirrors.
 	BaseURL string
 	// UserAgent identifies this server to upstream.
@@ -157,8 +164,11 @@ func (s *Syncer) syncActiveTenders(ctx context.Context, force bool) (int, error)
 
 	count := 0
 	for _, t := range tenders {
-		// Wiring to store happens in mcpserver once a Store handle is available.
-		_ = t
+		if s.store != nil {
+			if err := s.store.UpsertTender(t); err != nil {
+				return count, fmt.Errorf("upsert tender %q: %w", t.OCID, err)
+			}
+		}
 		count++
 	}
 	return count, nil
@@ -184,7 +194,11 @@ func (s *Syncer) syncAwards(ctx context.Context, force bool) (int, error) {
 
 	count := 0
 	for _, a := range awards {
-		_ = a
+		if s.store != nil {
+			if err := s.store.UpsertAward(a); err != nil {
+				return count, fmt.Errorf("upsert award %q: %w", a.AwardID, err)
+			}
+		}
 		count++
 	}
 	return count, nil
