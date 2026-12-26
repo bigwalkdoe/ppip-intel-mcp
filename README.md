@@ -155,8 +155,9 @@ gofmt -l .
 Known limitations:
 - Awarded-release mapping confirmed against live OCDS (FY 2024-2025, 42,147 releases): `awards[].value.amount` and `contracts[].value.amount` agree; syncer now falls back `contracts[].value -> awards[].value -> tender.value` so zero-value rows are avoided. 232 awards lack `suppliers[]` (winner not in release) and are stored with an empty supplier name.
 - "Active" is derived from FY release end dates plus the OCDS `tag` (contract/award -> closed) and `tender.status` when present; cancelled/unsuccessful/withdrawn/terminated releases are marked cancelled. Framework agreements legitimately report `amount: 0`.
-- PDF extraction is wired (pdfcpu) but not yet validated against real PPIP STD/ITT PDF fixtures.
-- Upstream TLS cert may occasionally be broken; `PPIP_INSECURE_SKIP_TLS=1` is an explicit opt-in workaround.
+- `ocds_id` single-release lookup is not reliably available on the upstream endpoint; sync relies on FY-based release packages (which works and is the supported path).
+- PDF extraction uses pdfcpu content-stream parsing and is validated against synthetic golden fixtures (Goods/Works/Consultancy). Real PPRA STD/ITT PDFs may use subset/embedded fonts or scanned images that yield empty/noisy text; image-only PDFs are reported as warnings, not failures.
+- Upstream TLS cert may occasionally be broken (expired cert observed 2026-12-26); `PPIP_INSECURE_SKIP_TLS=1` is an explicit opt-in workaround.
 
 ## License
 
