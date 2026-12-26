@@ -1,0 +1,12 @@
+title = "ppip-intel-mcp gitleaks config"
+
+[extend]
+# Use default gitleaks rules.
+
+[allowlist]
+description = "Allow test fixtures and public identifiers"
+paths = [
+  '''go\.sum$''',
+  '''internal/syncer/testdata/.*''',
+  '''internal/parser/testdata/.*''',
+]

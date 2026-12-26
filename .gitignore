@@ -1,5 +1,12 @@
-# Go
+# Binaries
+/ppip-intel-mcp
 *.exe
+*.test
+*.out
+
+# Go
+/bin/
+/dist/
 
 # Local cache (runtime state, not source)
 .cache/
