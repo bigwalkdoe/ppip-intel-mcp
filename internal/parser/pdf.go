@@ -535,6 +535,12 @@ func parseContentStream(data []byte) string {
 		for i < n && !isContentWS(data[i]) && !isContentDelim(data[i]) {
 			i++
 		}
+		if i == start {
+			// Avoid infinite loop on a delimiter we don't handle explicitly
+			// (e.g. PDF name objects like /F1).
+			i++
+			continue
+		}
 		tok := string(data[start:i])
 		switch tok {
 		case "Tj", "'", "\"":
