@@ -170,34 +170,34 @@ func (s *Syncer) Sync(ctx context.Context, scope string, force bool) (*SyncResul
 		LastSyncedAt: time.Now().UTC().Format(time.RFC3339),
 	}
 
+	var err error
 	switch scope {
 	case "active":
-		n, _, err := s.syncOCDS(ctx, force, true, false)
+		n, _, e := s.syncOCDS(ctx, force, true, false)
 		result.RecordsUpserted = n
 		result.Details = "active tenders (OCDS FY releases)"
-		if err != nil {
-			result.Error = err.Error()
-		}
-		return result, err
+		err = e
 	case "awards":
-		_, n, err := s.syncOCDS(ctx, force, false, true)
+		_, n, e := s.syncOCDS(ctx, force, false, true)
 		result.RecordsUpserted = n
 		result.Details = "OCDS award releases"
-		if err != nil {
-			result.Error = err.Error()
-		}
-		return result, err
+		err = e
 	case "all":
-		nt, na, err := s.syncOCDS(ctx, force, true, true)
+		nt, na, e := s.syncOCDS(ctx, force, true, true)
 		result.RecordsUpserted = nt + na
 		result.Details = "active tenders + OCDS award releases"
-		if err != nil {
-			result.Error = err.Error()
-		}
-		return result, err
+		err = e
 	default:
 		return nil, fmt.Errorf("unknown scope %q (use 'active', 'awards', or 'all')", scope)
 	}
+
+	if err != nil {
+		result.Error = err.Error()
+	}
+	if s.store != nil {
+		_ = s.store.RecordSync(scope, result.LastSyncedAt, result.RecordsUpserted, result.Error)
+	}
+	return result, err
 }
 
 // syncOCDS fetches public OCDS release packages per Kenyan FY and upserts
@@ -544,6 +544,9 @@ func normalizeEAT(s string) string {
 	}
 	for _, f := range formats {
 		if t, err := time.Parse(f, s); err == nil {
+			if t.Year() < 2000 {
+				return ""
+			}
 			eat := time.FixedZone("EAT", 3*60*60)
 			return t.In(eat).Format(time.RFC3339)
 		}
@@ -551,6 +554,9 @@ func normalizeEAT(s string) string {
 		if f == "2006-01-02 15:04:05" || f == "2006-01-02" {
 			eat := time.FixedZone("EAT", 3*60*60)
 			if t, err := time.ParseInLocation(f, s, eat); err == nil {
+				if t.Year() < 2000 {
+					return ""
+				}
 				return t.Format(time.RFC3339)
 			}
 		}
