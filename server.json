@@ -1,7 +1,7 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.bigwalkdoe/ppip-intel-mcp",
-  "title": "PPIP Intel \u2014 Kenya Public Procurement Tender Intelligence",
+  "title": "PPIP Intel — Kenya Public Procurement Tender Intelligence",
   "description": "Kenya PPIP tender intelligence MCP server for AI agents",
   "repository": {
     "url": "https://github.com/bigwalkdoe/ppip-intel-mcp",
@@ -13,7 +13,7 @@
       "registryType": "mcpb",
       "identifier": "https://github.com/bigwalkdoe/ppip-intel-mcp/releases/download/v0.1.2/ppip-intel-mcp_0.1.2_linux_amd64.mcpb",
       "version": "0.1.2",
-      "fileSha256": "ee5b994c3465be504589efdb43a25576351033682c78be338b9d943d97daae68",
+      "fileSha256": "7f41a7be81c198d0f76b3ce38185bd4c4f74a1caf0ab4406139c7dab648fe3f6",
       "transport": {
         "type": "stdio"
       }
@@ -22,7 +22,7 @@
       "registryType": "mcpb",
       "identifier": "https://github.com/bigwalkdoe/ppip-intel-mcp/releases/download/v0.1.2/ppip-intel-mcp_0.1.2_linux_arm64.mcpb",
       "version": "0.1.2",
-      "fileSha256": "a07398ff2fc2f4b1ecc295e731b093522d5406c1e93c4bf834ef07664b6f413c",
+      "fileSha256": "f2b0f9d96fae780fc9b8247203b2f41c5a00e8bb154247591e638bff5fb3d338",
       "transport": {
         "type": "stdio"
       }
@@ -31,7 +31,7 @@
       "registryType": "mcpb",
       "identifier": "https://github.com/bigwalkdoe/ppip-intel-mcp/releases/download/v0.1.2/ppip-intel-mcp_0.1.2_darwin_amd64.mcpb",
       "version": "0.1.2",
-      "fileSha256": "110fbd0028521e0183b771ca8568a8fa38f58b7a1ef9a40e6aaac8fd44c7a9a3",
+      "fileSha256": "208e8c2f637935d7c7d1c3242b842fd64ef5b285e3e88fe8988a022295ce8a0e",
       "transport": {
         "type": "stdio"
       }
@@ -40,7 +40,7 @@
       "registryType": "mcpb",
       "identifier": "https://github.com/bigwalkdoe/ppip-intel-mcp/releases/download/v0.1.2/ppip-intel-mcp_0.1.2_darwin_arm64.mcpb",
       "version": "0.1.2",
-      "fileSha256": "29708e844bd7fb2b5b905a72ad6c49430b2888fc33f2ebfdcb206726d720d15d",
+      "fileSha256": "3ae460ca7492b68c3aac3a1ef45c37c55eb1a059cf972e6971b0f341f40a9a0b",
       "transport": {
         "type": "stdio"
       }
@@ -49,7 +49,7 @@
       "registryType": "mcpb",
       "identifier": "https://github.com/bigwalkdoe/ppip-intel-mcp/releases/download/v0.1.2/ppip-intel-mcp_0.1.2_windows_amd64.mcpb",
       "version": "0.1.2",
-      "fileSha256": "2cd0a9ab30545ccbebc0919f080a5cea84c2a8f0821d6da27b3a6ccbf3a4dd3e",
+      "fileSha256": "81aaaf6ee424cf16d7a5fc771f14a99d539b6a918ae818773cde81a0d9534e32",
       "transport": {
         "type": "stdio"
       }
@@ -58,7 +58,7 @@
       "registryType": "mcpb",
       "identifier": "https://github.com/bigwalkdoe/ppip-intel-mcp/releases/download/v0.1.2/ppip-intel-mcp_0.1.2_windows_arm64.mcpb",
       "version": "0.1.2",
-      "fileSha256": "6b904d0d5e9b6ee6205018215a2c2ff287b7345d00071e1a6df0aaa73eade843",
+      "fileSha256": "c73de503f2bb4341ac4ea509e53fad3d457cd7c3d7ce00310ac6cf9fbeca57d7",
       "transport": {
         "type": "stdio"
       }
