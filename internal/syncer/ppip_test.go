@@ -273,3 +273,33 @@ func storeTestStore(t *testing.T) *store.Store {
 	}
 	return st
 }
+
+func TestAwardsFromReleaseValueFallback(t *testing.T) {
+	rel := map[string]interface{}{
+		"ocid": "ocds-5whusi-TEST/001",
+		"tender": map[string]interface{}{
+			"id":    "t1",
+			"title": "Test tender",
+		},
+		"buyer": map[string]interface{}{"name": "Buyer X"},
+		"awards": []interface{}{
+			map[string]interface{}{
+				"id":    "award-1",
+				"value": map[string]interface{}{"amount": float64(0), "currency": "KES"},
+			},
+		},
+		"contracts": []interface{}{
+			map[string]interface{}{
+				"awardID": "award-1",
+				"value":   map[string]interface{}{"amount": float64(12345.5), "currency": "KES"},
+			},
+		},
+	}
+	got := awardsFromRelease(rel)
+	if len(got) != 1 {
+		t.Fatalf("expected 1 award, got %d", len(got))
+	}
+	if got[0].AwardAmountKES != 12345.5 {
+		t.Errorf("AwardAmountKES=%v want 12345.5", got[0].AwardAmountKES)
+	}
+}

@@ -225,15 +225,40 @@ func (s *Syncer) syncOCDS(ctx context.Context, force, wantTenders, wantAwards bo
 		for _, rel := range releases {
 			if wantTenders {
 				if t, ok := tenderFromRelease(rel); ok {
-					// "Active" = closing/end date is in the future (or missing/unknown).
-					if t.ClosingAtEAT != "" {
+					// Status logic: cross-check tender.status (if present in the release)
+					// and the OCDS tag, then fall back to tenderPeriod.endDate vs now.
+					// Cancelled/unsuccessful/terminated releases are never "active";
+					// awarded (contract/award-tagged) releases are closed.
+					tenderMap, _ := rel["tender"].(map[string]interface{})
+					status := ""
+					if tenderMap != nil {
+						status = strings.ToLower(strOr(tenderMap, "status"))
+					}
+					cancelled := status == "cancelled" || status == "unsuccessful" || status == "withdrawn" || status == "terminated"
+					awarded := false
+					if tags, ok := rel["tag"].([]interface{}); ok {
+						for _, tg := range tags {
+							if ts, ok := tg.(string); ok && (ts == "contract" || ts == "award") {
+								awarded = true
+							}
+						}
+					}
+					if cancelled {
+						t.Status = "cancelled"
+					} else if awarded {
+						t.Status = "closed"
+					} else if t.ClosingAtEAT != "" {
 						if closing, err := time.Parse(time.RFC3339, t.ClosingAtEAT); err == nil {
 							if closing.Before(time.Now()) {
 								t.Status = "closed"
 							} else {
 								t.Status = "active"
 							}
+						} else {
+							t.Status = "active"
 						}
+					} else {
+						t.Status = "active"
 					}
 					if s.store != nil {
 						if err := s.store.UpsertTender(t); err != nil {
@@ -488,6 +513,20 @@ func awardsFromRelease(rel map[string]interface{}) []store.AwardRecord {
 		tenderRef = ocid
 	}
 
+	// Index contracts by awardID so we can fall back to contracts[].value when
+	// the award itself carries a zero/missing amount (Kenyan PPIP OCDS often
+	// splits award notices from contract signatures).
+	contractByAward := map[string]map[string]interface{}{}
+	if rawContracts, ok := rel["contracts"].([]interface{}); ok {
+		for _, c := range rawContracts {
+			if cm, ok := c.(map[string]interface{}); ok {
+				if aid := strOr(cm, "awardID", "award_id"); aid != "" {
+					contractByAward[aid] = cm
+				}
+			}
+		}
+	}
+
 	rawAwards, _ := rel["awards"].([]interface{})
 	out := make([]store.AwardRecord, 0, len(rawAwards))
 	for _, a := range rawAwards {
@@ -503,12 +542,29 @@ func awardsFromRelease(rel map[string]interface{}) []store.AwardRecord {
 			ProcuringEntity: buyerName,
 			AwardDate:       normalizeEAT(strOr(am, "date")),
 		}
-		// Value
+		// Value: contracts[].value -> awards[].value -> tender.value (fallback chain).
+		awardAmt := 0.0
 		if v, ok := am["value"].(map[string]interface{}); ok {
-			ar.AwardAmountKES = numOr(v, "amount")
+			awardAmt = numOr(v, "amount")
 		} else {
-			ar.AwardAmountKES = numOr(am, "value", "amount", "award_amount_kes")
+			awardAmt = numOr(am, "value", "amount", "award_amount_kes")
 		}
+		if awardAmt == 0 {
+			if cm, ok := contractByAward[ar.AwardID]; ok {
+				if v, ok := cm["value"].(map[string]interface{}); ok {
+					awardAmt = numOr(v, "amount")
+				} else {
+					awardAmt = numOr(cm, "value", "amount", "award_amount_kes")
+				}
+			}
+		}
+		if awardAmt == 0 {
+			// Last resort: tender.value (rare in PPIP data).
+			if tv, ok := tender["value"].(map[string]interface{}); ok {
+				awardAmt = numOr(tv, "amount")
+			}
+		}
+		ar.AwardAmountKES = awardAmt
 		// Suppliers
 		if sups, ok := am["suppliers"].([]interface{}); ok && len(sups) > 0 {
 			if sm, ok := sups[0].(map[string]interface{}); ok {
