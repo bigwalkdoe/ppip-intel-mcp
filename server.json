@@ -1,18 +1,64 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.bigwalkdoe/ppip-intel-mcp",
-  "title": "PPIP Intel \u2014 Kenya Public Procurement Tender Intelligence",
+  "title": "PPIP Intel — Kenya Public Procurement Tender Intelligence",
   "description": "Local-first MCP server that turns Kenya's Public Procurement Information Portal (tenders.go.ke) and OCDS award releases (ocds-5whusi) into structured, cited supplier intelligence for AI agents. Search active tenders with EAT deadlines, benchmark historical award prices, profile buyers and competitors, and parse tender-document compliance checklists.",
   "repository": {
     "url": "https://github.com/bigwalkdoe/ppip-intel-mcp",
     "source": "github"
   },
-  "version": "0.1.1",
+  "version": "0.1.2",
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/bigwalkdoe/ppip-intel-mcp/releases/download/v0.1.1/ppip-intel-mcp_0.1.1_linux_amd64.mcpb",
-      "version": "0.1.1",
+      "identifier": "https://github.com/bigwalkdoe/ppip-intel-mcp/releases/download/v0.1.2/ppip-intel-mcp_0.1.2_linux_amd64.mcpb",
+      "version": "0.1.2",
+      "fileSha256": "ee5b994c3465be504589efdb43a25576351033682c78be338b9d943d97daae68",
+      "transport": {
+        "type": "stdio"
+      }
+    },
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/bigwalkdoe/ppip-intel-mcp/releases/download/v0.1.2/ppip-intel-mcp_0.1.2_linux_arm64.mcpb",
+      "version": "0.1.2",
+      "fileSha256": "a07398ff2fc2f4b1ecc295e731b093522d5406c1e93c4bf834ef07664b6f413c",
+      "transport": {
+        "type": "stdio"
+      }
+    },
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/bigwalkdoe/ppip-intel-mcp/releases/download/v0.1.2/ppip-intel-mcp_0.1.2_darwin_amd64.mcpb",
+      "version": "0.1.2",
+      "fileSha256": "110fbd0028521e0183b771ca8568a8fa38f58b7a1ef9a40e6aaac8fd44c7a9a3",
+      "transport": {
+        "type": "stdio"
+      }
+    },
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/bigwalkdoe/ppip-intel-mcp/releases/download/v0.1.2/ppip-intel-mcp_0.1.2_darwin_arm64.mcpb",
+      "version": "0.1.2",
+      "fileSha256": "29708e844bd7fb2b5b905a72ad6c49430b2888fc33f2ebfdcb206726d720d15d",
+      "transport": {
+        "type": "stdio"
+      }
+    },
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/bigwalkdoe/ppip-intel-mcp/releases/download/v0.1.2/ppip-intel-mcp_0.1.2_windows_amd64.mcpb",
+      "version": "0.1.2",
+      "fileSha256": "2cd0a9ab30545ccbebc0919f080a5cea84c2a8f0821d6da27b3a6ccbf3a4dd3e",
+      "transport": {
+        "type": "stdio"
+      }
+    },
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/bigwalkdoe/ppip-intel-mcp/releases/download/v0.1.2/ppip-intel-mcp_0.1.2_windows_arm64.mcpb",
+      "version": "0.1.2",
+      "fileSha256": "6b904d0d5e9b6ee6205018215a2c2ff287b7345d00071e1a6df0aaa73eade843",
       "transport": {
         "type": "stdio"
       }
