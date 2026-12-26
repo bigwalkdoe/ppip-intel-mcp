@@ -152,15 +152,15 @@ func (s *Syncer) Sync(ctx context.Context, scope string, force bool) (*SyncResul
 
 	switch scope {
 	case "active":
-		n, err := s.syncActiveTenders(ctx, force)
+		n, _, err := s.syncOCDS(ctx, force, true, false)
 		result.RecordsUpserted = n
-		result.Details = "active tenders"
+		result.Details = "active tenders (OCDS FY releases)"
 		if err != nil {
 			result.Error = err.Error()
 		}
 		return result, err
 	case "awards":
-		n, err := s.syncAwards(ctx, force)
+		_, n, err := s.syncOCDS(ctx, force, false, true)
 		result.RecordsUpserted = n
 		result.Details = "OCDS award releases"
 		if err != nil {
@@ -168,32 +168,23 @@ func (s *Syncer) Sync(ctx context.Context, scope string, force bool) (*SyncResul
 		}
 		return result, err
 	case "all":
-		na, errA := s.syncActiveTenders(ctx, force)
-		nb, errB := s.syncAwards(ctx, force)
-		result.RecordsUpserted = na + nb
+		nt, na, err := s.syncOCDS(ctx, force, true, true)
+		result.RecordsUpserted = nt + na
 		result.Details = "active tenders + OCDS award releases"
-		if errA != nil {
-			result.Error = errA.Error()
+		if err != nil {
+			result.Error = err.Error()
 		}
-		if errB != nil {
-			if result.Error != "" {
-				result.Error += "; " + errB.Error()
-			} else {
-				result.Error = errB.Error()
-			}
-		}
-		return result, nil
+		return result, err
 	default:
 		return nil, fmt.Errorf("unknown scope %q (use 'active', 'awards', or 'all')", scope)
 	}
 }
 
-// syncActiveTenders fetches tenders from the public OCDS releases endpoint and
-// upserts those whose tender period is still open (endDate in the future).
-// Source: GET /api/ocds/tenders?fy=YYYY-YYYY (public, no auth, rate-limited).
-func (s *Syncer) syncActiveTenders(ctx context.Context, force bool) (int, error) {
+// syncOCDS fetches public OCDS release packages per Kenyan FY and upserts
+// tenders and/or awards. Source: GET /api/ocds/tenders?fy=YYYY-YYYY (public,
+// no auth, rate-limited). Fetches each FY once even when both scopes requested.
+func (s *Syncer) syncOCDS(ctx context.Context, force, wantTenders, wantAwards bool) (tendersCount, awardsCount int, err error) {
 	fys := financialYearsToSync(time.Now(), force)
-	count := 0
 	var lastErr error
 	for i, fy := range fys {
 		if i > 0 && s.fyDelay > 0 {
@@ -212,72 +203,42 @@ func (s *Syncer) syncActiveTenders(ctx context.Context, force bool) (int, error)
 			continue
 		}
 		for _, rel := range releases {
-			t, ok := tenderFromRelease(rel)
-			if !ok {
-				continue
-			}
-			// "Active" = closing/end date is in the future (or missing/unknown).
-			if t.ClosingAtEAT != "" {
-				if closing, err := time.Parse(time.RFC3339, t.ClosingAtEAT); err == nil {
-					if closing.Before(time.Now()) {
-						t.Status = "closed"
-					} else {
-						t.Status = "active"
+			if wantTenders {
+				if t, ok := tenderFromRelease(rel); ok {
+					// "Active" = closing/end date is in the future (or missing/unknown).
+					if t.ClosingAtEAT != "" {
+						if closing, err := time.Parse(time.RFC3339, t.ClosingAtEAT); err == nil {
+							if closing.Before(time.Now()) {
+								t.Status = "closed"
+							} else {
+								t.Status = "active"
+							}
+						}
 					}
-				}
-			}
-			if s.store != nil {
-				if err := s.store.UpsertTender(t); err != nil {
-					return count, fmt.Errorf("upsert tender %q: %w", t.OCID, err)
-				}
-			}
-			count++
-		}
-	}
-	if count == 0 && lastErr != nil {
-		return 0, lastErr
-	}
-	return count, nil
-}
-
-// syncAwards fetches OCDS releases and upserts award records. Uses the same
-// public /api/ocds/tenders?fy= endpoint; awards are extracted from releases
-// that contain an "awards" block or an award/contract tag.
-func (s *Syncer) syncAwards(ctx context.Context, force bool) (int, error) {
-	fys := financialYearsToSync(time.Now(), force)
-	count := 0
-	var lastErr error
-	for i, fy := range fys {
-		if i > 0 && s.fyDelay > 0 {
-			// Polite delay between FY requests (endpoint is rate-limited).
-			time.Sleep(s.fyDelay)
-		}
-		endpoint := fmt.Sprintf("%s/api/ocds/tenders?fy=%s", s.BaseURL, fy)
-		body, err := s.get(ctx, endpoint)
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		releases, err := parseOCDSReleasePackage(body)
-		if err != nil {
-			lastErr = fmt.Errorf("parse ocds releases (fy=%s): %w", fy, err)
-			continue
-		}
-		for _, rel := range releases {
-			for _, a := range awardsFromRelease(rel) {
-				if s.store != nil {
-					if err := s.store.UpsertAward(a); err != nil {
-						return count, fmt.Errorf("upsert award %q: %w", a.AwardID, err)
+					if s.store != nil {
+						if err := s.store.UpsertTender(t); err != nil {
+							return tendersCount, awardsCount, fmt.Errorf("upsert tender %q: %w", t.OCID, err)
+						}
 					}
+					tendersCount++
 				}
-				count++
+			}
+			if wantAwards {
+				for _, a := range awardsFromRelease(rel) {
+					if s.store != nil {
+						if err := s.store.UpsertAward(a); err != nil {
+							return tendersCount, awardsCount, fmt.Errorf("upsert award %q: %w", a.AwardID, err)
+						}
+					}
+					awardsCount++
+				}
 			}
 		}
 	}
-	if count == 0 && lastErr != nil {
-		return 0, lastErr
+	if tendersCount == 0 && awardsCount == 0 && lastErr != nil {
+		return 0, 0, lastErr
 	}
-	return count, nil
+	return tendersCount, awardsCount, nil
 }
 
 // get performs a read-only GET with exponential backoff, a polite UA, and
