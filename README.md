@@ -2,6 +2,8 @@
 
 Local-first Model Context Protocol (MCP) server that turns Kenya's Public Procurement Information Portal (`tenders.go.ke`) and OCDS (`ocds-5whusi`) release data into structured, cited supplier intelligence for AI agents.
 
+[![Glama](https://img.shields.io/badge/Glama-listed-4B5563.svg)](https://glama.ai/mcp/servers/bigwalkdoe/ppip-intel-mcp) [![MCP Compatible](https://img.shields.io/badge/MCP-compatible-8A2BE2.svg)](https://modelcontextprotocol.io)
+
 ## Overview
 
 `ppip-intel-mcp` helps Kenyan SMEs, AGPO-certified businesses, and enterprise vendors discover and qualify public tenders, benchmark historical award prices, profile procuring entities/competitors, and extract bid-compliance checklists from tender documents — without manually scraping PPIP or parsing PDFs.
