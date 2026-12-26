@@ -1,8 +1,8 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.bigwalkdoe/ppip-intel-mcp",
-  "title": "PPIP Intel — Kenya Public Procurement Tender Intelligence",
-  "description": "Local-first MCP server that turns Kenya's Public Procurement Information Portal (tenders.go.ke) and OCDS award releases (ocds-5whusi) into structured, cited supplier intelligence for AI agents. Search active tenders with EAT deadlines, benchmark historical award prices, profile buyers and competitors, and parse tender-document compliance checklists.",
+  "title": "PPIP Intel \u2014 Kenya Public Procurement Tender Intelligence",
+  "description": "Kenya PPIP tender intelligence MCP server for AI agents",
   "repository": {
     "url": "https://github.com/bigwalkdoe/ppip-intel-mcp",
     "source": "github"
