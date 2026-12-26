@@ -37,6 +37,10 @@ func main() {
 	if base := os.Getenv("PPIP_BASE_URL"); base != "" {
 		opts = append(opts, syncer.WithBaseURL(base))
 	}
+	if os.Getenv("PPIP_INSECURE_SKIP_TLS") == "1" {
+		opts = append(opts, syncer.WithInsecureSkipTLS())
+		log.Printf("ppip-intel-mcp: WARNING TLS certificate verification disabled (PPIP_INSECURE_SKIP_TLS=1)")
+	}
 	// Auth (configure via env; never logged). Priority: bearer > basic > cookie.
 	if token := os.Getenv("PPIP_BEARER_TOKEN"); token != "" {
 		opts = append(opts, syncer.WithBearerToken(token))

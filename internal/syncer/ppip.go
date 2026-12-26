@@ -2,6 +2,7 @@ package syncer
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -45,6 +46,25 @@ type Option func(*Syncer)
 // WithBaseURL overrides the upstream base URL (default https://tenders.go.ke).
 func WithBaseURL(baseURL string) Option {
 	return func(s *Syncer) { s.BaseURL = baseURL }
+}
+
+// WithInsecureSkipTLS disables TLS certificate verification (use only when
+// the upstream has a known cert issue; prefer fixing trust instead).
+func WithInsecureSkipTLS() Option {
+	return func(s *Syncer) {
+		if t, ok := s.client.Transport.(*http.Transport); ok {
+			t = t.Clone()
+			if t.TLSClientConfig == nil {
+				t.TLSClientConfig = &tls.Config{}
+			}
+			t.TLSClientConfig.InsecureSkipVerify = true
+			s.client.Transport = t
+			return
+		}
+		s.client.Transport = &http.Transport{
+			TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // explicit opt-in
+		}
+	}
 }
 
 // WithStore wires the syncer to a local SQLite store so fetched records are

@@ -51,6 +51,7 @@ PPIP (`tenders.go.ke`) is a Laravel + Sanctum SPA; the data API requires an auth
 | `PPIP_COOKIE` | Raw browser session cookie (e.g. `laravel_session=...; XSRF-TOKEN=...`) |
 | `PPIP_XSRF_TOKEN` | `X-XSRF-TOKEN` header value for Sanctum SPA session auth |
 | `PPIP_BASE_URL` | Override upstream base URL (default `https://tenders.go.ke`) |
+| `PPIP_INSECURE_SKIP_TLS` | Set to `1` to skip TLS verification (only for known cert issues) |
 
 Example (bearer token):
 
