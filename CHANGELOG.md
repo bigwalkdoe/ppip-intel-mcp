@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.1.1 - 2026-12-26
+
+- Relicense project as Apache-2.0 (community/open-source) for MCP directory compatibility.
+- README/metadata updates for Glama listing.
+
 ## v0.1.0 - 2026-12-26
 
 - Initial MVP release of `ppip-intel-mcp`.
